@@ -47,44 +47,64 @@ generateShortCode(originalUrl: string): string {
 }
   /////////////////////////////////////////////////////////////////
   
-shorten(dto: CreateUrlDto): { shortCode: string; shortUrl: string }{
-    const { url } = dto;
-    if (!url) throw new BadRequestException('URL is required');
-    this.check(url);
+shorten(dto: CreateUrlDto): { shortCode: string; shortUrl: string } {
+  const url = this.validateURL(dto);
 
-    const records =  this.readAll();
+  const records = this.readAll();
 
-    const existing = records.find((r) => r.originalUrl === url);
-    if (existing) {
-      return {
-        shortCode: existing.shortCode,
-        shortUrl: `${this.baseURL}/${existing.shortCode}`,
-      };
-    }
+  const existing = this.checkExist(url, records);
+  if (existing) return this.Respond(existing.shortCode);
 
-    let shortCode = this.generateShortCode(url);
-    let attempt = 0;
-    while (records.some((r) => r.shortCode === shortCode)) {
-      attempt += 1;
-      shortCode = this.generateShortCode(url + attempt.toString());
-    }
+  const shortCode = this.uniqueShortCode(url, records);
 
-    const record: UrlRecord = {
-      shortCode,
-      originalUrl: url,
-      createdAt: new Date()
-    };
+  this.saveRecord(shortCode, url, records);
 
-    records.push(record);
-    this.writeAll(records);
+  return this.Respond(shortCode);
+}
 
-    return {
-      shortCode,
-      shortUrl: `${this.baseURL}/${shortCode}`,
-    };
+/////////////////////////////////////////////////////////////////
+
+validateURL(dto: CreateUrlDto): string {
+  const { url } = dto;
+  if (!url) throw new BadRequestException('URL is required');
+  this.check(url);
+  return url;
+}
+
+checkExist(url: string, records: UrlRecord[]): UrlRecord | undefined {
+  return records.find(r => r.originalUrl === url);
+}
+ 
+uniqueShortCode(url: string, records: UrlRecord[]): string {
+  let attempt = 0;
+  let shortCode = this.generateShortCode(url);
+
+  while (records.some(r => r.shortCode === shortCode)) {
+    attempt++;
+    shortCode = this.generateShortCode(url + attempt);
   }
 
-    getOriginalUrl(shortCode: string): string {
+  return shortCode;
+}
+
+saveRecord(shortCode: string, url: string, records: UrlRecord[]): void {
+  records.push({
+    shortCode,
+    originalUrl: url,
+    createdAt: new Date(),
+  });
+
+  this.writeAll(records);
+}
+
+Respond(shortCode: string) {
+  return {
+    shortCode,
+    shortUrl: `${this.baseURL}/${shortCode}`,
+  };
+}
+//////////////////////////////////////////////////////////
+getOriginalUrl(shortCode: string): string {
     const records = this.readAll();
     const found = records.find((r) => r.shortCode === shortCode);
     if (!found) throw new NotFoundException('Short code not found');
